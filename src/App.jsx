@@ -25,14 +25,14 @@ export default function App() {
       file,
       id: Math.random().toString(36).substr(2, 9),
       name: file.name,
-      status: 'idle', // 'idle' | 'processing' | 'completed' | 'error'
+      status: 'idle',
       pageCount: null,
-      resultBlobUrl: null
+      resultBlobUrl: null,
+      pdfBytes: null 
     }));
 
     setFilesList(prev => [...prev, ...newFiles]);
 
-    // Leer número de páginas de manera asíncrona para cada archivo agregado
     newFiles.forEach(async (item) => {
       try {
         const arrayBuffer = await item.file.arrayBuffer();
@@ -61,12 +61,11 @@ export default function App() {
     }
   };
 
-  // Eliminar archivo de la lista
   const removeFile = (id) => {
     setFilesList(prev => prev.filter(f => f.id !== id));
   };
 
-  // Función núcleo para foliar un PDF individualmente
+  // Función interna para foliar un PDF
   const processSinglePDF = async (fileItem) => {
     try {
       setFilesList(prev => prev.map(f => f.id === fileItem.id ? { ...f, status: 'processing' } : f));
@@ -83,7 +82,6 @@ export default function App() {
         const page = pages[i];
         const { width, height } = page.getSize();
 
-        // Foliado inverso
         const folioInverso = totalPages - i;
         const text = `Pág. ${folioInverso}`;
 
@@ -107,24 +105,24 @@ export default function App() {
       setFilesList(prev => prev.map(f => f.id === fileItem.id ? { 
         ...f, 
         status: 'completed', 
-        resultBlobUrl: downloadUrl 
+        resultBlobUrl: downloadUrl,
+        pdfBytes: pdfBytes 
       } : f));
 
-      return { success: true, blob, name: fileItem.name.replace('.pdf', '_foliado.pdf'), downloadUrl };
+      return { success: true, blob, pdfBytes, name: fileItem.name.replace('.pdf', '_foliado.pdf'), downloadUrl };
     } catch (error) {
       setFilesList(prev => prev.map(f => f.id === fileItem.id ? { ...f, status: 'error' } : f));
       return { success: false };
     }
   };
 
-  // Foliar todos los PDFs cargados de forma masiva
-  const processAllFiles = async () => {
+  // Descarga individual sucesiva tradicional
+  const processAllFilesIndividual = async () => {
     setProcessing(true);
     for (const fileItem of filesList) {
       if (fileItem.status !== 'completed') {
         const result = await processSinglePDF(fileItem);
         if (result.success) {
-          // Descarga automática de cada uno al terminar de procesarse
           const link = document.createElement('a');
           link.href = result.downloadUrl;
           link.download = result.name;
@@ -132,20 +130,80 @@ export default function App() {
           link.click();
           document.body.removeChild(link);
         }
+      } else if (fileItem.resultBlobUrl) {
+        const link = document.createElement('a');
+        link.href = fileItem.resultBlobUrl;
+        link.download = fileItem.name.replace('.pdf', '_foliado.pdf');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
       }
     }
     setProcessing(false);
   };
 
+  // NUEVA FUNCIÓN: Guardar directamente en una carpeta seleccionada por el usuario (Sin comprimir)
+  const processAndSaveToLocalDirectory = async () => {
+    if (!('showDirectoryPicker' in window)) {
+      alert("Tu navegador no soporta la selección de carpetas locales directamente. Por favor usa un navegador moderno como Google Chrome o Microsoft Edge.");
+      return;
+    }
+
+    setProcessing(true);
+    try {
+      // Abre el selector de directorios del sistema operativo para que el usuario elija su carpeta de destino
+      const directoryHandle = await window.showDirectoryPicker();
+      
+      for (const fileItem of filesList) {
+        let currentBytes = fileItem.pdfBytes;
+        let currentName = fileItem.name.replace('.pdf', '_foliado.pdf');
+
+        // Si no se ha foliado, procesar ahora
+        if (fileItem.status !== 'completed') {
+          const result = await processSinglePDF(fileItem);
+          if (result.success) {
+            currentBytes = result.pdfBytes;
+          }
+        }
+
+        if (currentBytes) {
+          // Crear (o reemplazar) el archivo directamente en la carpeta física seleccionada
+          const fileHandle = await directoryHandle.getFileHandle(currentName, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(currentBytes);
+          await writable.close();
+        }
+      }
+      alert("¡Todos los archivos foliados se guardaron con éxito en la carpeta seleccionada!");
+    } catch (err) {
+      // Manejar si el usuario canceló la selección de carpeta o si hubo un error de permisos
+      console.error("Error al guardar en el directorio:", err);
+    } finally {
+      setProcessing(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col justify-between p-6">
       
-      {/* Header */}
-      <header className="max-w-4xl mx-auto w-full text-center my-6">
-        <h1 className="text-4xl font-extrabold tracking-tight bg-gradient-to-r from-blue-400 to-indigo-500 bg-clip-text text-transparent">
+      {/* Header con Logotipo */}
+      <header className="max-w-4xl mx-auto w-full flex flex-col items-center text-center my-6">
+        <div className="flex items-center gap-3 mb-4 bg-slate-800/40 px-6 py-3 rounded-2xl border border-slate-800/80 shadow-inner">
+          <div className="bg-gradient-to-tr from-blue-500 to-indigo-600 p-2.5 rounded-xl text-white shadow-lg shadow-blue-500/20">
+            <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div className="text-left">
+            <span className="text-xl font-bold tracking-wider text-slate-100 block">FOLIADO</span>
+            <span className="text-xs text-blue-400 font-semibold tracking-widest uppercase block -mt-1">PRO-SYSTEM</span>
+          </div>
+        </div>
+
+        <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-blue-400 to-indigo-500 bg-clip-text text-transparent">
           Foliador Digital Inverso
         </h1>
-        <p className="text-slate-400 mt-2">
+        <p className="text-slate-400 mt-2 text-sm max-w-lg">
           Sube tus archivos PDF y aplica numeración descendente en la cabecera derecha de manera instantánea y segura.
         </p>
       </header>
@@ -160,7 +218,7 @@ export default function App() {
           onDragLeave={handleDrag}
           onDrop={handleDrop}
           onClick={() => document.getElementById('file-upload').click()}
-          className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all duration-300 flex flex-col items-center justify-center min-h-[220px] ${
+          className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all duration-300 flex flex-col items-center justify-center min-h-[200px] ${
             isDragActive 
               ? 'border-blue-500 bg-blue-500/10 scale-[0.99]' 
               : 'border-slate-700 bg-slate-800/50 hover:border-slate-500'
@@ -186,20 +244,36 @@ export default function App() {
         {/* Lista de Archivos */}
         {filesList.length > 0 && (
           <div className="bg-slate-800/40 rounded-xl border border-slate-800 p-5">
-            <div className="flex justify-between items-center mb-4">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-5 pb-4 border-b border-slate-800">
               <h3 className="font-semibold text-slate-200 text-lg">
                 Archivos en cola ({filesList.length})
               </h3>
-              <button
-                onClick={processAllFiles}
-                disabled={processing}
-                className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-semibold py-2 px-5 rounded-lg text-sm transition shadow-lg shadow-blue-600/20"
-              >
-                {processing ? 'Foliando todo...' : 'Foliar y descargar todo'}
-              </button>
+              
+              {/* Contenedor de Botones de Acción Masiva */}
+              <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                <button
+                  onClick={processAllFilesIndividual}
+                  disabled={processing}
+                  className="bg-slate-700 hover:bg-slate-600 disabled:bg-slate-800 text-slate-200 font-semibold py-2 px-4 rounded-lg text-xs transition"
+                >
+                  Descargar por separado
+                </button>
+
+                {/* BOTÓN ACTUALIZADO: Guarda directo en la carpeta elegida sin comprimir */}
+                <button
+                  onClick={processAndSaveToLocalDirectory}
+                  disabled={processing}
+                  className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold py-2 px-4 rounded-lg text-xs transition shadow-lg shadow-blue-600/20 flex items-center gap-1.5"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                  </svg>
+                  {processing ? 'Guardando...' : 'Guardar en Carpeta Local'}
+                </button>
+              </div>
             </div>
 
-            <div className="divide-y divide-slate-800 max-h-[350px] overflow-y-auto pr-2">
+            <div className="divide-y divide-slate-800/60 max-h-[350px] overflow-y-auto pr-2">
               {filesList.map((item) => (
                 <div key={item.id} className="py-3 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3 overflow-hidden">
