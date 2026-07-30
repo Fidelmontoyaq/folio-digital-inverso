@@ -82,8 +82,9 @@ export default function App() {
         const page = pages[i];
         const { width, height } = page.getSize();
 
-        const folioInverso = totalPages - i;
-        const text = `Pág. ${folioInverso}`;
+        // CAMBIO AQUÍ: Numeración ascendente desde 1
+        const folioAscendente = i + 1;
+        const text = `Pág. ${folioAscendente}`;
 
         const textWidth = helveticaBold.widthOfTextAtSize(text, fontSize);
         const marginRight = 25;
@@ -142,7 +143,7 @@ export default function App() {
     setProcessing(false);
   };
 
-  // NUEVA FUNCIÓN: Guardar directamente en una carpeta seleccionada por el usuario (Sin comprimir)
+  // Guardar directamente en una carpeta seleccionada por el usuario (Sin comprimir)
   const processAndSaveToLocalDirectory = async () => {
     if (!('showDirectoryPicker' in window)) {
       alert("Tu navegador no soporta la selección de carpetas locales directamente. Por favor usa un navegador moderno como Google Chrome o Microsoft Edge.");
@@ -151,14 +152,12 @@ export default function App() {
 
     setProcessing(true);
     try {
-      // Abre el selector de directorios del sistema operativo para que el usuario elija su carpeta de destino
       const directoryHandle = await window.showDirectoryPicker();
       
       for (const fileItem of filesList) {
         let currentBytes = fileItem.pdfBytes;
         let currentName = fileItem.name.replace('.pdf', '_foliado.pdf');
 
-        // Si no se ha foliado, procesar ahora
         if (fileItem.status !== 'completed') {
           const result = await processSinglePDF(fileItem);
           if (result.success) {
@@ -167,7 +166,6 @@ export default function App() {
         }
 
         if (currentBytes) {
-          // Crear (o reemplazar) el archivo directamente en la carpeta física seleccionada
           const fileHandle = await directoryHandle.getFileHandle(currentName, { create: true });
           const writable = await fileHandle.createWritable();
           await writable.write(currentBytes);
@@ -176,7 +174,6 @@ export default function App() {
       }
       alert("¡Todos los archivos foliados se guardaron con éxito en la carpeta seleccionada!");
     } catch (err) {
-      // Manejar si el usuario canceló la selección de carpeta o si hubo un error de permisos
       console.error("Error al guardar en el directorio:", err);
     } finally {
       setProcessing(false);
@@ -201,10 +198,10 @@ export default function App() {
         </div>
 
         <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-blue-400 to-indigo-500 bg-clip-text text-transparent">
-          Foliador Digital Inverso
+          Foliador Digital Ascendente
         </h1>
         <p className="text-slate-400 mt-2 text-sm max-w-lg">
-          Sube tus archivos PDF y aplica numeración descendente en la cabecera derecha de manera instantánea y segura.
+          Sube tus archivos PDF y aplica numeración ascendente (desde la pág. 1) en la cabecera derecha de manera instantánea.
         </p>
       </header>
 
@@ -249,7 +246,6 @@ export default function App() {
                 Archivos en cola ({filesList.length})
               </h3>
               
-              {/* Contenedor de Botones de Acción Masiva */}
               <div className="flex flex-wrap gap-2 w-full sm:w-auto">
                 <button
                   onClick={processAllFilesIndividual}
@@ -259,7 +255,6 @@ export default function App() {
                   Descargar por separado
                 </button>
 
-                {/* BOTÓN ACTUALIZADO: Guarda directo en la carpeta elegida sin comprimir */}
                 <button
                   onClick={processAndSaveToLocalDirectory}
                   disabled={processing}
